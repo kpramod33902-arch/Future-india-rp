@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Future India RP - 3D Demo</title>
+<style>
+  *{box-sizing:border-box} html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101820;font-family:Arial,sans-serif}
+  canvas{display:block}
+  #hud{position:fixed;inset:0;pointer-events:none;color:#fff}
+  .panel{position:absolute;background:rgba(8,18,28,.78);border:1px solid rgba(255,255,255,.18);border-radius:12px;padding:10px 13px;backdrop-filter:blur(5px)}
+  #brand{top:12px;left:12px;font-weight:800;font-size:16px;letter-spacing:.5px}
+  #stats{top:12px;right:12px;text-align:right;font-size:13px;line-height:1.6}
+  #help{left:12px;bottom:12px;font-size:12px;line-height:1.5;max-width:250px}
+  #message{top:76px;left:50%;transform:translateX(-50%);font-size:13px;white-space:nowrap}
+  #controls{position:absolute;right:18px;bottom:22px;display:grid;grid-template-columns:repeat(3,58px);gap:7px;pointer-events:auto}
+  .ctrl{height:54px;border:1px solid #ffffff66;border-radius:13px;background:#102b42cc;color:white;font-size:22px;font-weight:bold;touch-action:none}
+  .ctrl:active{background:#1687c9}
+  #gas{grid-column:3;grid-row:1} #left{grid-column:1;grid-row:2} #brake{grid-column:2;grid-row:2;font-size:14px} #right{grid-column:3;grid-row:2}
+  #reset{position:absolute;right:15px;top:83px;pointer-events:auto;border:0;border-radius:9px;padding:8px 11px;background:#f4b942;color:#18212a;font-weight:bold}
+  @media(min-width:800px){#controls{right:30px;bottom:28px;transform:scale(1.08);transform-origin:bottom right}}
+</style>
+</head>
+<body>
+<div id="hud">
+  <div id="brand" class="panel">🇮🇳 FUTURE INDIA RP <small style="display:block;font-size:10px;font-weight:400;color:#a9d9f3">3D Driving Demo</small></div>
+  <div id="stats" class="panel">Speed: <b id="speed">0</b> km/h<br>Area: <b>New Delhi</b><br>Vehicle: <b>4x4 SUV</b></div>
+  <div id="message" class="panel">Ultra Graphics enabled · Explore the city</div>
+  <div id="help" class="panel">Keyboard: W / ↑ accelerate · S / ↓ brake · A/D or ←/→ steer<br>Mobile: use the on-screen controls</div>
+  <button id="reset">Reset car</button>
+  <div id="controls">
+    <button class="ctrl" id="gas">▲</button><button class="ctrl" id="left">◀</button>
+    <button class="ctrl" id="brake">BRAKE</button><button class="ctrl" id="right">▶</button>
+  </div>
+</div>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { Reflector } from 'three/addons/objects/Reflector.js';
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x8ec9ed);
+scene.fog = new THREE.Fog(0x8ec9ed, 85, 250);
+const camera = new THREE.PerspectiveCamera(65, innerWidth/innerHeight, .1, 500);
+const renderer = new THREE.WebGLRenderer({antialias:true, powerPreference:'high-performance'});
+const lowMemory = /Android|iPhone|iPad/i.test(navigator.userAgent);
+renderer.setPixelRatio(Math.min(devicePixelRatio, lowMemory ? 1.35 : 1.8));
+renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.setClearColor(0x9bc9e5);
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xdceeff,0x53634a,1.25));
+const sun = new THREE.DirectionalLight(0xffedcf,3.0);
+sun.position.set(-35,65,25); sun.castShadow=true; sun.shadow.mapSize.set(lowMemory?1024:2048,lowMemory?1024:2048);
+sun.shadow.camera.left=-90; sun.shadow.camera.right=90; sun.shadow.camera.top=90; sun.shadow.camera.bottom=-90;
+sun.shadow.bias=-0.00018; sun.shadow.normalBias=0.025; sun.shadow.radius=lowMemory?3:5;
+scene.add(sun);
+// HDR environment lighting: load a real equirectangular HDRI, with a safe fallback.
+new RGBELoader().setDataType(THREE.HalfFloatType).load(
+ 'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/lebombo_1k.hdr',
+ tex=>{tex.mapping=THREE.EquirectangularReflectionMapping;scene.environment=tex;scene.environmentIntensity=0.75;},
+ undefined, ()=>{scene.environmentIntensity=0.45;}
+);
+
+const mat=(color,roughness=.8,metalness=0)=>new THREE.MeshStandardMaterial({color,roughness,metalness});
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(500,500),mat(0x6f9b59));
+ground.rotation.x=-Math.PI/2; ground.position.y=-.08; ground.receiveShadow=true; scene.add(ground);
+
+// City blocks and a cross-road layout
+const roadMat=mat(0x303943,.92,.08), lineMat=mat(0xf2e7bb,.72), sidewalkMat=mat(0xb6b6ad,.88);
+function road(x,z,w,d){
+ const r=new THREE.Mesh(new THREE.BoxGeometry(w,.12,d),roadMat);r.position.set(x,0,z);r.receiveShadow=true;scene.add(r);
+ if(w>d){
+  for(let xx=x-w/2+4;xx<x+w/2-2;xx+=8){const l=new THREE.Mesh(new THREE.BoxGeometry(3,.025,.16),lineMat);l.position.set(xx,.075,z);scene.add(l);}
+ }else{
+  for(let zz=z-d/2+4;zz<z+d/2-2;zz+=8){const l=new THREE.Mesh(new THREE.BoxGeometry(.16,.025,3),lineMat);l.position.set(x,.075,zz);scene.add(l);}
+ }
+}
+road(0,0,500,13); road(0,0,13,500); road(0,-62,500,10); road(68,0,10,500);
+function building(x,z,w,d,h,color){
+ const b=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(color));
+ b.position.set(x,h/2,z);b.castShadow=true;b.receiveShadow=true;scene.add(b);
+ const roof=new THREE.Mesh(new THREE.BoxGeometry(w*.85,.35,d*.85),mat(0x5c6268));roof.position.set(x,h+.15,z);scene.add(roof);
+ // simple window rows
+ const winmat=new THREE.MeshStandardMaterial({color:0x9ed8ed,metalness:.55,roughness:.18,envMapIntensity:1.15});
+ for(let y=2.4;y<h-1;y+=3.1){
+  for(let xx=-w/2+1.4;xx<w/2-1;xx+=2.7){
+   const win=new THREE.Mesh(new THREE.BoxGeometry(.95,1.25,.08),winmat);win.position.set(x+xx,y,z+d/2+.045);scene.add(win);
+  }
+ }
+}
+const palette=[0xd6c5a5,0xe2e6e8,0xc9d8d1,0xd9b8a1,0xb8c7d8,0xe8d7aa];
+for(let x=-100;x<=100;x+=25)for(let z=-100;z<=100;z+=25){
+ if(Math.abs(x)<17||Math.abs(z)<17||Math.abs(z+62)<13||Math.abs(x-68)<13)continue;
+ const h=8+Math.random()*23;building(x+(Math.random()-.5)*5,z+(Math.random()-.5)*5,12+Math.random()*5,12+Math.random()*5,h,palette[Math.floor(Math.random()*palette.length)]);
+}
+// Trees
+function tree(x,z){
+ const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.25,.35,2,7),mat(0x765033));trunk.position.set(x,1,z);scene.add(trunk);
+ const crown=new THREE.Mesh(new THREE.SphereGeometry(1.8,9,7),mat(0x277a43));crown.position.set(x,3,z);crown.castShadow=true;scene.add(crown);
+}
+for(let i=-110;i<=110;i+=12){tree(i,10);tree(i,-10);tree(10,i);tree(-10,i);}
+
+// Planar reflection: a small city lake. Kept to one 512px reflector for mobile performance.
+const water = new Reflector(new THREE.PlaneGeometry(34,22), {
+  clipBias:0.003, textureWidth:lowMemory?256:512, textureHeight:lowMemory?256:512,
+  color:0x8299a6
+});
+water.rotation.x=-Math.PI/2; water.position.set(42,-0.015,-43); scene.add(water);
+// Lightweight atmospheric particles: drifting dust + layered mist give a volumetric-fog look.
+const particleCount=lowMemory?180:420;
+const particleGeo=new THREE.BufferGeometry();
+const particlePositions=new Float32Array(particleCount*3);
+const particleSpeeds=new Float32Array(particleCount);
+for(let i=0;i<particleCount;i++){
+ particlePositions[i*3]=(Math.random()-.5)*180;
+ particlePositions[i*3+1]=.5+Math.random()*17;
+ particlePositions[i*3+2]=(Math.random()-.5)*180;
+ particleSpeeds[i]=.12+Math.random()*.38;
+}
+particleGeo.setAttribute('position',new THREE.BufferAttribute(particlePositions,3));
+const dust=new THREE.Points(particleGeo,new THREE.PointsMaterial({color:0xe8e2d2,size:lowMemory?.12:.17,transparent:true,opacity:.28,depthWrite:false,sizeAttenuation:true}));
+scene.add(dust);
+// Soft layered distance fog (true volumetric ray-marched fog is too costly for this mobile web build).
+scene.fog=new THREE.FogExp2(0xb9cbd0,0.0038);
+
+// SUV body, cabin, wheels
+const car=new THREE.Group();scene.add(car);
+const body=new THREE.Mesh(new THREE.BoxGeometry(2.25,.85,4.2),new THREE.MeshPhysicalMaterial({color:0x173f69,roughness:.24,metalness:.62,clearcoat:1,clearcoatRoughness:.12,envMapIntensity:1.5}));body.position.y=1.0;body.castShadow=true;car.add(body);
+const cabin=new THREE.Mesh(new THREE.BoxGeometry(1.85,.95,2.1),new THREE.MeshPhysicalMaterial({color:0x19364b,roughness:.2,metalness:.45,clearcoat:1,envMapIntensity:1.3}));cabin.position.set(0,1.82,-.25);cabin.castShadow=true;car.add(cabin);
+const hood=new THREE.Mesh(new THREE.BoxGeometry(2.1,.18,1.0),mat(0x245d91,.35));hood.position.set(0,1.48,1.35);car.add(hood);
+const glass=new THREE.MeshPhysicalMaterial({color:0x8fc5dc,metalness:.35,roughness:.12,clearcoat:1,clearcoatRoughness:.08,envMapIntensity:1.4});
+const windshield=new THREE.Mesh(new THREE.BoxGeometry(1.7,.7,.06),glass);windshield.position.set(0,1.9,1.0);windshield.rotation.x=-.22;car.add(windshield);
+const wheelMat=mat(0x15191c), rimMat=mat(0xbac3c9,.4);
+const wheels=[];
+for(const x of [-1.12,1.12])for(const z of [-1.35,1.35]){
+ const g=new THREE.Group();g.position.set(x,.58,z);
+ const tire=new THREE.Mesh(new THREE.CylinderGeometry(.48,.48,.32,16),wheelMat);tire.rotation.z=Math.PI/2;tire.castShadow=true;g.add(tire);
+ const rim=new THREE.Mesh(new THREE.CylinderGeometry(.23,.23,.34,12),rimMat);rim.rotation.z=Math.PI/2;g.add(rim);
+ car.add(g);wheels.push(g);
+}
+for(const x of [-.72,.72]){const lamp=new THREE.Mesh(new THREE.BoxGeometry(.42,.22,.08),mat(0xfff1c4,.3));lamp.position.set(x,1.15,2.12);car.add(lamp);}
+car.position.set(0,0,23);
+
+const keys={};let touch={gas:false,brake:false,left:false,right:false};
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault();});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+function bind(id,k){const el=document.getElementById(id);el.addEventListener('pointerdown',e=>{e.preventDefault();touch[k]=true;el.setPointerCapture(e.pointerId)});['pointerup','pointercancel','lostpointercapture'].forEach(ev=>el.addEventListener(ev,()=>touch[k]=false));}
+bind('gas','gas');bind('brake','brake');bind('left','left');bind('right','right');
+document.getElementById('reset').onclick=()=>{car.position.set(0,0,23);car.rotation.y=0;speed=0;};
+let speed=0,steer=0;
+const clock=new THREE.Clock();
+function animate(){
+ requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.04);
+ // Animate drifting atmospheric particles.
+ const pos=particleGeo.attributes.position;
+ for(let i=0;i<particleCount;i++){pos.array[i*3+1]+=particleSpeeds[i]*dt;if(pos.array[i*3+1]>19)pos.array[i*3+1]=.4;}
+ pos.needsUpdate=true;
+ const gas=keys.w||keys.arrowup||touch.gas, brake=keys.s||keys.arrowdown||touch.brake;
+ const left=keys.a||keys.arrowleft||touch.left, right=keys.d||keys.arrowright||touch.right;
+ if(gas)speed=Math.min(speed+18*dt,34);else speed*=Math.pow(.985,dt*60);
+ if(brake)speed=Math.max(speed-35*dt,-8);
+ const turn=(left?1:0)-(right?1:0);
+ if(Math.abs(speed)>.4){car.rotation.y+=turn*dt*(1.55*Math.min(Math.abs(speed)/10,1.5))*(speed>=0?1:-1);}
+ const forward=new THREE.Vector3(Math.sin(car.rotation.y),0,Math.cos(car.rotation.y));
+ car.position.addScaledVector(forward,speed*dt);
+ car.position.x=THREE.MathUtils.clamp(car.position.x,-225,225);
+ car.position.z=THREE.MathUtils.clamp(car.position.z,-225,225);
+ wheels.forEach(w=>w.rotation.x-=speed*dt*1.8);
+ const camOffset=new THREE.Vector3(0,7,-12).applyAxisAngle(new THREE.Vector3(0,1,0),car.rotation.y);
+ const desired=car.position.clone().add(camOffset);
+ camera.position.lerp(desired,1-Math.pow(.001,dt));
+ camera.lookAt(car.position.x,car.position.y+1.1,car.position.z+2);
+ document.getElementById('speed').textContent=Math.round(Math.abs(speed)*3.6);
+ renderer.render(scene,camera);
+}
+animate();
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+</script>
+</body>
+</html>
